@@ -84,6 +84,34 @@ public class XrayVpnService extends VpnService {
                     .put("port", 10809).put("protocol", "http").put("settings", httpSettings));
             config.put("inbounds", inbounds);
 
+            // Route LAN proxy requests explicitly through the first usable configured node.
+            String proxyOutboundTag = null;
+            for (int i = 0; i < outbounds.length(); i++) {
+                JSONObject candidate = outbounds.optJSONObject(i);
+                if (candidate == null) continue;
+                String protocol = candidate.optString("protocol", "");
+                if (!"blackhole".equals(protocol) && !"dns".equals(protocol)) {
+                    proxyOutboundTag = candidate.optString("tag", "");
+                    if (proxyOutboundTag.isEmpty()) {
+                        proxyOutboundTag = "vpnshare-selected-outbound";
+                        candidate.put("tag", proxyOutboundTag);
+                    }
+                    break;
+                }
+            }
+            if (proxyOutboundTag == null) throw new IllegalArgumentException("No usable proxy outbound found");
+            JSONObject routing = config.optJSONObject("routing");
+            if (routing == null) routing = new JSONObject();
+            JSONArray rules = routing.optJSONArray("rules");
+            if (rules == null) rules = new JSONArray();
+            JSONArray updatedRules = new JSONArray();
+            updatedRules.put(new JSONObject().put("type", "field")
+                    .put("inboundTag", new JSONArray().put("vpnshare-socks").put("vpnshare-http"))
+                    .put("outboundTag", proxyOutboundTag));
+            for (int i = 0; i < rules.length(); i++) updatedRules.put(rules.get(i));
+            routing.put("rules", updatedRules);
+            config.put("routing", routing);
+
             Seq.setContext(getApplicationContext());
             Libv2ray.initCoreEnv(getFilesDir().getAbsolutePath(), "");
             controller = Libv2ray.newCoreController(new CoreCallbackHandler() {
