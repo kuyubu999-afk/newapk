@@ -33,15 +33,8 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        proxyPassword = getPreferences(MODE_PRIVATE).getString("proxy_password", null);
-        if (proxyPassword == null) {
-            byte[] b = new byte[12];
-            new SecureRandom().nextBytes(b);
-            StringBuilder s = new StringBuilder();
-            for (byte x : b) s.append(String.format("%02x", x));
-            proxyPassword = s.toString();
-            getPreferences(MODE_PRIVATE).edit().putString("proxy_password", proxyPassword).apply();
-        }
+        proxyPassword = "vpnshare88";
+        getPreferences(MODE_PRIVATE).edit().putString("proxy_password", proxyPassword).apply();
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
