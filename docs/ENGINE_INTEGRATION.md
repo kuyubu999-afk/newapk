@@ -1,36 +1,45 @@
-# VPN engine integration decision
+# VPN engine integration
 
 Date: 2026-12-31
 
-## Selected integration path
+## Embedded engine
 
-Use one Android `VpnService` owned by VPN Share Pro and embed Xray through the AndroidLibXrayLite AAR. Do not start V2RayNG as a second VPN process: Android normally permits only one active VPN service for the user/profile.
+VPN Share Pro uses AndroidLibXrayLite `v26.12.2`, fetched from the official GitHub release during CI as `libv2ray.aar`. The app uses the generated Java API in package `libv2ray` and the gomobile `go.Seq` context.
 
-The initial integration target is the AndroidLibXrayLite release whose Java binding exposes `CoreController.startLoop(String, int)` and the matching stop operation. The currently inspected Android integration reference pins v26.1.13 because it documents the TUN file-descriptor API and ARMv7/ARM64 support. Do not silently substitute a newer AAR: the library API has changed across releases, including changes to the StartLoop signature. Upgrade only after compiling against the exact AAR and checking its generated Java API.
+The AAR is not committed to the repository. CI verifies that it is a valid archive and that ARM64 and ARMv7 native libraries are present before compiling the app.
 
-## Traffic path
+## Implemented lifecycle
 
-1. VPN Share Pro requests Android's VPN permission.
-2. Its foreground `VpnService` creates and owns the TUN interface.
-3. Xray runs inside the same app process and receives the TUN file descriptor through the pinned AndroidLibXrayLite API.
-4. Xray configuration contains the selected outbound plus local HTTP CONNECT and SOCKS5 inbounds. The inbounds must bind to the Wi-Fi LAN interface only when the user explicitly enables sharing; otherwise bind to loopback.
-5. The PC connects to the phone's Wi-Fi LAN address and the configured proxy port. Traffic then enters the same Xray routing engine as phone traffic.
+1. MainActivity obtains consent with `VpnService.prepare()`.
+2. XrayVpnService enters foreground mode.
+3. The service creates a TUN interface with IPv4 and IPv6 routes.
+4. The service excludes its own app UID from the VPN route to prevent outbound loops.
+5. It initializes the Xray asset environment and creates a `CoreController`.
+6. The controller starts with the JSON profile and Android TUN file descriptor.
+7. Stop/revoke/destroy paths stop the core before closing the TUN descriptor.
 
-The service must protect the Xray core's own outbound sockets from being routed back into its TUN. It must also stop the core before closing the TUN descriptor.
+## Proxy sharing
 
-## Build and compatibility gates
+The service injects two additional Xray inbounds into the supplied JSON profile:
 
-- Keep minSdk 29 (Android 10+).
-- Build and package at least `arm64-v8a` and `armeabi-v7a`; confirm the AAR actually contains both ABIs before release.
-- Pin the AAR by release tag and SHA-256. Do not use a floating `latest` URL.
-- Verify that the exact AAR exposes the expected Java classes and methods before wiring service code.
-- Validate on a real Android 10 device and a current Android device, with phone and PC on the same Wi-Fi network.
-- Verify HTTP CONNECT and SOCKS5 independently, VPN on/off behavior, Wi-Fi changes, service restart, and that LAN sharing is disabled by default.
+- SOCKS5: TCP/UDP port 10808.
+- HTTP CONNECT: TCP port 10809.
 
-## License
+When LAN sharing is disabled, they bind to loopback. When enabled, they bind to `0.0.0.0` and require the generated `vpnshare` username/password. The user must connect the PC to the phone's Wi-Fi IP address.
 
-AndroidLibXrayLite is published under LGPL-3.0. Include the required license text and notices, preserve the ability to replace/modify the LGPL library as required by the license, and publish any modifications made to the library itself under its applicable terms. Do not copy GPL-licensed application code into this project as a shortcut.
+## Profile format
 
-## Current status
+Version 0.2.0 accepts a complete Xray JSON configuration with at least one valid `outbounds` entry. It does not yet parse VLESS/VMess/Trojan/Shadowsocks share links or subscriptions.
 
-The repository still contains only the Android shell and network-diagnostics screen. This document records the integration decision; it does not claim that a VPN tunnel, proxy listeners, or end-to-end forwarding have been implemented.
+## CI result
+
+The GitHub Actions run for commit `051e18e5f6f39e3b5d4333971411b94ddeb5a566` completed successfully and uploaded the `VPN-Share-Pro-debug` APK artifact.
+
+## Runtime validation still required
+
+The APK has not yet been tested on a physical Android phone. Before calling the product complete, verify:
+- VPN connect/disconnect and permission revoke.
+- Valid and invalid Xray profiles.
+- HTTP CONNECT and SOCKS5 from a PC on the same Wi-Fi.
+- LAN sharing disabled by default and authentication enforced.
+- DNS, IPv4/IPv6 routing, Wi-Fi changes, sleep/resume, and service recovery.
