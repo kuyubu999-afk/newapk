@@ -1,129 +1,141 @@
 package com.vpnsharepro;
 
 import android.app.Activity;
-import android.content.Context;
-import android.net.ConnectivityManager;
-import android.net.LinkAddress;
-import android.net.Network;
-import android.net.NetworkCapabilities;
-import android.net.LinkProperties;
-import android.net.wifi.WifiInfo;
-import android.net.wifi.WifiManager;
+import android.content.Intent;
+import android.net.VpnService;
+import android.os.Build;
 import android.os.Bundle;
-import android.text.format.Formatter;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
-import java.net.Inet4Address;
-import java.net.InetAddress;
+import android.widget.Toast;
+import java.security.SecureRandom;
 
 public class MainActivity extends Activity {
+    private static final int VPN_REQUEST = 1001;
+    private EditText configInput;
+    private CheckBox shareCheck;
     private TextView status;
-    private TextView details;
+    private String proxyPassword;
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        proxyPassword = getPreferences(MODE_PRIVATE).getString("proxy_password", null);
+        if (proxyPassword == null) {
+            byte[] b = new byte[12];
+            new SecureRandom().nextBytes(b);
+            StringBuilder s = new StringBuilder();
+            for (byte x : b) s.append(String.format("%02x", x));
+            proxyPassword = s.toString();
+            getPreferences(MODE_PRIVATE).edit().putString("proxy_password", proxyPassword).apply();
+        }
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(24, 28, 24, 24);
+        page.setPadding(24, 24, 24, 24);
         page.setBackgroundColor(0xFFF4F6FA);
 
-        TextView heading = new TextView(this);
-        heading.setText("VPN Share Pro");
-        heading.setTextSize(26);
-        heading.setTextColor(0xFF17233A);
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        page.addView(heading);
+        TextView title = new TextView(this);
+        title.setText("VPN Share Pro");
+        title.setTextSize(26);
+        title.setTextColor(0xFF17233A);
+        page.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Network status · Android 10+");
-        subtitle.setTextSize(14);
-        subtitle.setTextColor(0xFF637083);
+        subtitle.setText("Android 10+ · Integrated Xray VPN + LAN proxy");
+        subtitle.setTextColor(0xFF667085);
+        subtitle.setPadding(0, 4, 0, 16);
         page.addView(subtitle);
 
         status = new TextView(this);
-        status.setTextSize(18);
+        status.setText("Status: stopped");
+        status.setTextSize(17);
         status.setTextColor(0xFF17233A);
-        status.setPadding(0, 28, 0, 16);
         page.addView(status);
 
-        details = new TextView(this);
-        details.setTextSize(15);
-        details.setTextColor(0xFF344054);
-        details.setLineSpacing(8, 1f);
-        page.addView(details);
+        TextView label = new TextView(this);
+        label.setText("Paste a complete Xray JSON profile (with at least one valid outbound):");
+        label.setPadding(0, 18, 0, 6);
+        page.addView(label);
 
-        Button refresh = new Button(this);
-        refresh.setText("Refresh status");
-        refresh.setOnClickListener(v -> refreshStatus());
-        page.addView(refresh);
+        configInput = new EditText(this);
+        configInput.setGravity(Gravity.TOP | Gravity.START);
+        configInput.setTextSize(12);
+        configInput.setMinLines(9);
+        configInput.setPadding(12, 12, 12, 12);
+        configInput.setHint("{\"outbounds\":[{\"protocol\":\"freedom\",\"tag\":\"direct\"}]}");
+        page.addView(configInput, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        shareCheck = new CheckBox(this);
+        shareCheck.setText("Enable HTTP + SOCKS5 sharing on this Wi-Fi");
+        shareCheck.setChecked(false);
+        page.addView(shareCheck);
+
+        TextView proxyInfo = new TextView(this);
+        proxyInfo.setText("Proxy login (only when sharing is enabled)\nUser: vpnshare\nPassword: " + proxyPassword
+                + "\nSOCKS5 port: 10808 · HTTP port: 10809");
+        proxyInfo.setTextIsSelectable(true);
+        proxyInfo.setPadding(0, 8, 0, 12);
+        page.addView(proxyInfo);
+
+        Button start = new Button(this);
+        start.setText("Start VPN");
+        start.setOnClickListener(v -> requestStart());
+        page.addView(start);
+
+        Button stop = new Button(this);
+        stop.setText("Stop VPN");
+        stop.setOnClickListener(v -> {
+            Intent i = new Intent(this, XrayVpnService.class);
+            i.setAction(XrayVpnService.ACTION_STOP);
+            startService(i);
+            status.setText("Status: stopping");
+        });
+        page.addView(stop);
 
         TextView note = new TextView(this);
-        note.setText("Prototype only: this build reports Android network state. It does not create a VPN tunnel or share/forward proxy traffic.");
+        note.setText("LAN sharing is disabled by default and requires proxy authentication. Use only a trusted Wi-Fi network. The direct-outbound JSON example is not an encrypted VPN profile. The profile is not saved by this screen.");
         note.setTextSize(12);
         note.setTextColor(0xFF667085);
-        note.setPadding(0, 24, 0, 0);
+        note.setPadding(0, 12, 0, 0);
         page.addView(note);
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         setContentView(scroll);
-        refreshStatus();
     }
 
-    @SuppressWarnings("deprecation")
-    private void refreshStatus() {
-        ConnectivityManager cm =
-                (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-        boolean vpnActive = false;
-        boolean wifiConnected = false;
-        String localAddress = "Unavailable";
-        String transport = "No active network";
-
-        if (cm != null) {
-            Network active = cm.getActiveNetwork();
-            if (active != null) {
-                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-                if (caps != null) {
-                    vpnActive = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-                    wifiConnected = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
-                    if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transport = "Wi-Fi";
-                    else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transport = "Mobile data";
-                    else if (vpnActive) transport = "VPN";
-                    else transport = "Other";
-                }
-            }
-
-            for (Network network : cm.getAllNetworks()) {
-                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                    LinkProperties props = cm.getLinkProperties(network);
-                    if (props != null) {
-                        for (LinkAddress link : props.getLinkAddresses()) {
-                            InetAddress address = link.getAddress();
-                            if (address instanceof Inet4Address && !address.isLoopbackAddress()) {
-                                localAddress = address.getHostAddress();
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
+    private void requestStart() {
+        String config = configInput.getText().toString().trim();
+        if (config.isEmpty()) {
+            Toast.makeText(this, "Paste an Xray JSON profile first.", Toast.LENGTH_LONG).show();
+            return;
         }
+        Intent permission = VpnService.prepare(this);
+        if (permission != null) startActivityForResult(permission, VPN_REQUEST);
+        else startVpnService();
+    }
 
-        status.setText(vpnActive ? "VPN transport detected" : "No active VPN transport detected");
-        details.setText(
-                "Active network: " + transport + "\n" +
-                "Wi-Fi connected: " + (wifiConnected ? "Yes" : "No") + "\n" +
-                "VPN transport: " + (vpnActive ? "Detected" : "Not detected") + "\n" +
-                "Wi-Fi local IP: " + localAddress + "\n\n" +
-                "Note: Android reporting a VPN transport does not prove that hotspot or LAN clients are routed through it."
-        );
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == VPN_REQUEST) {
+            if (resultCode == RESULT_OK) startVpnService();
+            else status.setText("Status: VPN permission not granted");
+        }
+    }
+
+    private void startVpnService() {
+        Intent i = new Intent(this, XrayVpnService.class);
+        i.setAction(XrayVpnService.ACTION_START);
+        i.putExtra(XrayVpnService.EXTRA_CONFIG, configInput.getText().toString().trim());
+        i.putExtra(XrayVpnService.EXTRA_SHARE, shareCheck.isChecked());
+        i.putExtra(XrayVpnService.EXTRA_PASSWORD, proxyPassword);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i);
+        else startService(i);
+        status.setText("Status: starting Xray core…");
     }
 }
