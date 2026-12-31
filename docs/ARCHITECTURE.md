@@ -1,44 +1,48 @@
 # VPN Share Pro — implementation architecture
 
 ## Product target
+
 One Android application, Android 10+ (API 29+), with:
-1. An embedded VPN client engine (Xray-compatible configuration support).
-2. A local HTTP proxy service.
-3. A local SOCKS5 proxy service.
-4. LAN client access over the same Wi-Fi network.
-5. Connection state, traffic counters, logs, and diagnostics.
+1. An embedded Xray VPN engine.
+2. HTTP CONNECT and SOCKS5 inbounds.
+3. LAN client access over the same Wi-Fi network, explicitly enabled by the user.
+4. Connection state, traffic counters, logs, and diagnostics.
 
-## Important Android constraint
-Android normally permits one active VPN service per user/profile. Therefore, the app cannot simply start its own VPN tunnel while another VPN app (for example, V2RayNG) owns the active VPN slot. The integrated design must run the VPN engine inside this app and have the proxy service share that app's routing path.
+## Android VPN constraint
 
-## Components
-- MainActivity: configuration and status UI.
-- VpnService: Android VPN permission, TUN lifecycle, foreground notification.
-- CoreAdapter: isolated adapter around a pinned, license-compliant Xray-compatible Android core.
-- ProxyServer: HTTP CONNECT and SOCKS5 listener with authentication and explicit LAN binding.
-- NetworkDiagnostics: Wi-Fi interface address, route status, DNS status, and test results.
-- TrafficMonitor: per-session byte counters and connection log.
+Android normally permits one active VPN service per user/profile. VPN Share Pro therefore owns one `VpnService` and embeds the Xray core; it does not try to launch a second VPN app.
 
-## Delivery stages
-### Stage 1 — project foundation
-Android project and CI workflow are present. Current app only displays network diagnostics; it is not a functional VPN or proxy server.
+## Implemented in version 0.2.0
 
-### Stage 2 — proxy service
-Implement and test HTTP CONNECT and SOCKS5 listeners, LAN access controls, authentication, and lifecycle handling. Validate on a real Android 10+ device.
+- `MainActivity`: accepts a complete Xray JSON profile, requests VPN permission, and lets the user enable/disable LAN proxy sharing.
+- `XrayVpnService`: establishes the Android TUN, starts/stops the embedded core, and maintains a foreground notification.
+- `CoreController`: supplied by the pinned AndroidLibXrayLite AAR.
+- Xray configuration injection: a TUN inbound plus authenticated SOCKS5 port 10808 and HTTP port 10809.
+- Sharing is disabled by default; when enabled the inbounds listen on `0.0.0.0` and require a generated username/password.
+- CI downloads the pinned AAR, checks its archive and ARM ABI entries, and assembles a debug APK.
 
-### Stage 3 — embedded VPN engine
-Integrate a pinned native core release, include required ABI binaries and notices, implement VpnService/TUN lifecycle, profile import, and connection testing. Do not rely on a separately installed VPN app.
+## Traffic path
 
-### Stage 4 — integrated routing and release
-Connect proxy outbound sockets to the app's selected VPN routing path, test DNS and IPv4/IPv6 behavior, verify no routing loops, then produce signed release builds and test on multiple Android versions.
+1. User pastes a complete Xray JSON profile with at least one outbound.
+2. VPN Share Pro obtains Android VPN permission and creates a TUN interface.
+3. The app starts the embedded Xray core with the TUN file descriptor.
+4. Android device traffic enters the TUN and is routed by the selected Xray outbound.
+5. If LAN sharing is explicitly enabled, other devices connect to the phone's Wi-Fi IP on SOCKS5 port 10808 or HTTP port 10809, using the displayed credentials. These inbound connections are routed by the same Xray core.
 
 ## Security requirements
-- Proxy listeners must not bind to all interfaces without explicit user consent.
-- Require authentication for LAN-accessible proxy endpoints.
-- Show the listening address and port clearly.
-- Stop listeners when the user stops sharing.
-- Never log passwords, access tokens, or full configuration secrets.
-- Include third-party license notices and pinned dependency versions.
 
-## Current limitation
-No VPN core or proxy forwarding implementation is included yet. A successful APK build at this stage only verifies the Android shell and diagnostics screen.
+- LAN sharing is disabled by default.
+- LAN proxy endpoints require username/password authentication.
+- The app process is excluded from its own VPN route to prevent Xray outbound sockets from looping back into the TUN.
+- The profile is not persisted by the current UI. Proxy password is generated locally and stored in app-private preferences.
+- Do not log passwords, access tokens, or profile secrets.
+
+## Not yet verified
+
+- Physical-device end-to-end operation on Android 10 and newer Android releases.
+- HTTP CONNECT and SOCKS5 from a PC on the same Wi-Fi.
+- IPv4/IPv6 leak behavior, DNS handling, Wi-Fi changes, reconnects, and service recovery.
+- VLESS/VMess/Trojan/Shadowsocks share-link and subscription import.
+- Phone Wi-Fi IP display and traffic counters.
+
+A successful CI build verifies compilation and APK packaging only. It does not establish that the VPN or LAN proxy works correctly on a real device.
