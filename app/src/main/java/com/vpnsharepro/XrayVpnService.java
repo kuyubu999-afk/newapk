@@ -56,7 +56,7 @@ public class XrayVpnService extends VpnService {
         try {
             stopCoreAndTun();
             if (raw == null || raw.trim().isEmpty()) throw new IllegalArgumentException("Profile is empty");
-            if (password == null || password.length() < 16) throw new IllegalArgumentException("Proxy password is missing");
+            if (password == null || password.length() < 8) throw new IllegalArgumentException("Proxy password is missing");
             JSONObject config = new JSONObject(raw);
             JSONArray outbounds = config.optJSONArray("outbounds");
             if (outbounds == null || outbounds.length() == 0) throw new IllegalArgumentException("Profile needs at least one outbound");
