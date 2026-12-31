@@ -16,6 +16,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android 35 platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Download pinned AndroidLibXrayLite
+        env:
+          XRAY_LIB_VERSION: v26.12.2
+        run: |
+          mkdir -p app/libs
+          curl --fail --location --retry 3 \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/${XRAY_LIB_VERSION}/libv2ray.aar" \
+            --output app/libs/libv2ray.aar
+          test -s app/libs/libv2ray.aar
+          unzip -t app/libs/libv2ray.aar
+          unzip -l app/libs/libv2ray.aar | grep -E 'jni/(arm64-v8a|armeabi-v7a)/libgojni.so'
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
