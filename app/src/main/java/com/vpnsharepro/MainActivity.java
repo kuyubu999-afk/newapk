@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
         shareCheck = new CheckBox(this);
         shareCheck.setText("允许同一 Wi-Fi 下的电脑使用手机代理");
         shareCheck.setChecked(false);
+        shareCheck.setOnCheckedChangeListener((button, checked) -> refreshProxyInfo());
         page.addView(shareCheck);
 
         proxyInfo = new TextView(this);
@@ -131,6 +132,25 @@ public class MainActivity extends Activity {
         scroll.addView(page);
         setContentView(scroll);
         refreshProxyInfo();
+        handleSharedIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleSharedIntent(intent);
+    }
+
+    private void handleSharedIntent(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String shared = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (shared == null && intent.getCharSequenceExtra(Intent.EXTRA_TEXT) != null)
+            shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT).toString();
+        if (shared != null && !shared.trim().isEmpty()) {
+            linkInput.setText(shared.trim());
+            parsedInfo.setText("已接收分享内容，正在解析…");
+            parseInput();
+        }
     }
 
     private void pasteClipboard() {
