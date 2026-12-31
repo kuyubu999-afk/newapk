@@ -6,6 +6,10 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.VpnService;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.LinkProperties;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -16,9 +20,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.net.NetworkInterface;
-import java.util.Collections;
-import java.util.Enumeration;
 import java.security.SecureRandom;
 import org.json.JSONObject;
 
@@ -229,14 +230,17 @@ public class MainActivity extends Activity {
 
     private String wifiIpAddress() {
         try {
-            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
-            for (NetworkInterface ni : Collections.list(interfaces)) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                for (java.net.InetAddress a : Collections.list(ni.getInetAddresses())) {
-                    if (!a.isLoopbackAddress() && a instanceof java.net.Inet4Address) {
-                        String ip = a.getHostAddress();
-                        if (!ip.startsWith("10.0.85.") && !ip.startsWith("192.0.2.")) return ip;
-                    }
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return "";
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                LinkProperties links = cm.getLinkProperties(network);
+                if (links == null) continue;
+                for (android.net.LinkAddress link : links.getLinkAddresses()) {
+                    java.net.InetAddress address = link.getAddress();
+                    if (address instanceof java.net.Inet4Address && !address.isLoopbackAddress())
+                        return address.getHostAddress();
                 }
             }
         } catch (Exception ignored) {}
